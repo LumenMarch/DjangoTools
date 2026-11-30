@@ -87,9 +87,16 @@ def _cleanup_expired(root: Path) -> None:
 
 
 def _job_dir(job_id: str) -> Path:
+    """从已有任务目录中解析，避免把请求参数拼进文件系统路径。"""
     if not JOB_ID_PATTERN.fullmatch(job_id):
         raise BatchJobNotFoundError(job_id)
-    return _jobs_root() / job_id
+    root = _jobs_root()
+    if not root.is_dir():
+        raise BatchJobNotFoundError(job_id)
+    for entry in root.iterdir():
+        if entry.name == job_id and entry.is_dir():
+            return entry
+    raise BatchJobNotFoundError(job_id)
 
 
 def start_batch_generation(

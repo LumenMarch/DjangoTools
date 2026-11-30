@@ -91,3 +91,24 @@ def test_qrcode_batch_job_rejects_unknown_job(admin_client) -> None:
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 404
+
+
+def test_qrcode_batch_job_rejects_path_like_id(admin_client) -> None:
+    from app.services.qrcode_tools.batch_jobs import (
+        BatchJobNotFoundError,
+        get_batch_job,
+    )
+
+    client, token = admin_client
+    for job_id in ("../../etc/passwd", "..", "not-a-job"):
+        response = client.get(
+            f"/api/v1/tools/qrcode/batch-jobs/{job_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code in (404, 405)
+    try:
+        get_batch_job("../outside", 1)
+    except BatchJobNotFoundError:
+        pass
+    else:
+        raise AssertionError("path-like id must be rejected")
