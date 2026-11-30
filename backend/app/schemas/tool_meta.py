@@ -44,3 +44,10 @@ class ToolMetaPublicResponse(BaseModel):
     sort_order: int
     custom_name: str | None
     custom_description: str | None
+
+
+class ToolUsageStat(BaseModel):
+    """当前用户对某个工具段的调用次数（用于主页常用工具排序）。"""
+
+    slug: str
+    count: int

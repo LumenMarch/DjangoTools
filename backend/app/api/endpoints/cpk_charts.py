@@ -109,7 +109,7 @@ def parse_opp_dataset(
             db,
             request=request,
             user=current_user,
-            action="tool.cpk_charts.parse",
+            action="tool.cpk.parse",
             target_type="tool",
             target_id="cpk-charts",
             detail={"ok": True, "records": meta.get("records", 0)},

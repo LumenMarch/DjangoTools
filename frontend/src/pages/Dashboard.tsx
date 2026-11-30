@@ -1,5 +1,6 @@
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Wrench } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Wrench } from 'lucide-react'
 
 import { PageHeader } from '@/components/PageHeader'
 import {
@@ -16,8 +17,26 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { ToolDefinition } from '@/config/tools'
+import type { ToolCategory, ToolDefinition } from '@/config/tools'
+import { cn } from '@/lib/utils'
+import { useToolUsage } from '@/hooks/useToolUsage'
 import { useVisibleTools } from '@/hooks/useToolsMeta'
+
+/** 折叠状态存本地：下次打开主页保持上次的展开方式。 */
+const COLLAPSE_STORAGE_KEY = 'dashboard-collapsed-groups:v1'
+const FREQUENT_LIMIT = 4
+
+const readCollapsedGroups = (): Set<string> => {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_STORAGE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return new Set(
+      Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [],
+    )
+  } catch {
+    return new Set()
+  }
+}
 
 /** 卡片入场的交错间隔与总延迟上限：总共约 350ms 内播完，不拖慢首屏阅读。 */
 const CARD_STAGGER_MS = 30
@@ -83,8 +102,119 @@ const ToolGridSkeleton: React.FC = () => (
   </div>
 )
 
+interface ToolSectionProps {
+  id: string
+  title: string
+  tools: ToolDefinition[]
+  collapsed: boolean
+  onToggle: (id: string) => void
+}
+
+/** 主页分组：标题行可折叠，卡片网格与之前一致。 */
+const ToolSection: React.FC<ToolSectionProps> = ({
+  id,
+  title,
+  tools,
+  collapsed,
+  onToggle,
+}) => {
+  const panelId = `tool-group-${id}`
+  return (
+    <section className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        aria-controls={panelId}
+        onClick={() => onToggle(id)}
+        className="flex w-full items-center justify-between gap-3 rounded-lg border border-border/60 bg-surface-3/70 px-3 py-2 text-left transition-colors duration-(--ds-duration-fast) hover:bg-surface-3"
+      >
+        <span className="flex items-baseline gap-2">
+          <span className="text-md font-semibold">{title}</span>
+          <span className="text-sm tabular-nums text-muted-foreground">{tools.length}</span>
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-(--ds-duration-fast) ease-standard',
+            collapsed && '-rotate-90',
+          )}
+        />
+      </button>
+      {collapsed ? null : (
+        <div
+          id={panelId}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        >
+          {tools.map((tool, index) => (
+            <ToolCard key={tool.id} tool={tool} index={index} />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const CATEGORY_SECTIONS: Array<{ id: string; title: string; category: ToolCategory }> = [
+  { id: 'data', title: '数据处理', category: 'data' },
+  { id: 'office', title: '办公工具', category: 'office' },
+  { id: 'utility', title: '实用工具', category: 'utility' },
+]
+
 const Dashboard: React.FC = () => {
   const { visibleTools, isPending, hasAccess } = useVisibleTools()
+  const usageQuery = useToolUsage(hasAccess)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(readCollapsedGroups)
+
+  const usageBySlug = useMemo(
+    () => new Map((usageQuery.data ?? []).map((item) => [item.slug, item.count])),
+    [usageQuery.data],
+  )
+
+  // 常用工具：个人调用次数降序；次数相同或没有记录时按工具目录顺序补足前 4 个
+  const sections = useMemo(() => {
+    const frequent = visibleTools
+      .map((tool, index) => ({
+        tool,
+        index,
+        count: [tool.auditSlug, ...(tool.auditAliases ?? [])].reduce(
+          (sum, slug) => sum + (usageBySlug.get(slug) ?? 0),
+          0,
+        ),
+      }))
+      .sort((a, b) => b.count - a.count || a.index - b.index)
+      .slice(0, FREQUENT_LIMIT)
+      .map((entry) => entry.tool)
+
+    return [
+      { id: 'frequent', title: '常用工具', tools: frequent },
+      ...CATEGORY_SECTIONS.map((section) => ({
+        id: section.id,
+        title: section.title,
+        tools: visibleTools.filter((tool) => tool.category === section.category),
+      })),
+    ].filter((section) => section.tools.length > 0)
+  }, [usageBySlug, visibleTools])
+
+  // 折叠状态在 effect 里持久化：state updater 内部只做纯计算
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify([...collapsedGroups]))
+    } catch {
+      // 存储不可用时折叠状态仅在当前会话生效
+    }
+  }, [collapsedGroups])
+
+  const toggleGroup = (id: string) => {
+    setCollapsedGroups((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  // 常用工具依赖使用次数：等它一起返回再渲染，避免先按默认顺序排一次再跳变
+  const isLoading = isPending || (hasAccess && usageQuery.isPending)
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -96,7 +226,7 @@ const Dashboard: React.FC = () => {
         ) : null}
       </PageHeader>
 
-      {isPending ? (
+      {isLoading ? (
         <ToolGridSkeleton />
       ) : visibleTools.length === 0 ? (
         <Empty className="border border-dashed bg-card">
@@ -113,9 +243,16 @@ const Dashboard: React.FC = () => {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visibleTools.map((tool, index) => (
-            <ToolCard key={tool.id} tool={tool} index={index} />
+        <div className="flex flex-col gap-6">
+          {sections.map((section) => (
+            <ToolSection
+              key={section.id}
+              id={section.id}
+              title={section.title}
+              tools={section.tools}
+              collapsed={collapsedGroups.has(section.id)}
+              onToggle={toggleGroup}
+            />
           ))}
         </div>
       )}
