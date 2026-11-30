@@ -20,7 +20,6 @@ import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -125,18 +124,6 @@ const AdminLayout: React.FC = () => {
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild tooltip="返回主站">
-                <Link to="/">
-                  <Home />
-                  <span>返回主站</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
       </Sidebar>
       <SidebarInset>
         <header className="sticky top-0 z-40 flex h-12 items-center gap-2 border-b border-border-subtle bg-background/95 px-4 backdrop-blur-sm">
@@ -153,6 +140,12 @@ const AdminLayout: React.FC = () => {
                 {user.username}
               </span>
             ) : null}
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/">
+                <Home data-icon="inline-start" />
+                返回主站
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
               <LogOut data-icon="inline-start" />
               退出
