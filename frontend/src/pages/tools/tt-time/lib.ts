@@ -63,6 +63,39 @@ export interface StationBoxGroup {
   outliers: number[];
 }
 
+export interface StationYAxisRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * 箱线图 Y 轴范围：数据极值与 lockdown TT 都纳入计算，
+ * 上限额外留出空间，保证最大测试值（含离群点）不会被坐标轴裁掉。
+ */
+export const computeStationYAxisRange = (
+  groups: Array<Pick<StationBoxGroup, 'min' | 'max'>>,
+  lockdownTT?: number | null,
+): StationYAxisRange => {
+  let dataMin = Infinity;
+  let dataMax = -Infinity;
+  for (const group of groups) {
+    dataMin = Math.min(dataMin, group.min);
+    dataMax = Math.max(dataMax, group.max);
+  }
+  if (typeof lockdownTT === 'number' && Number.isFinite(lockdownTT)) {
+    dataMin = Math.min(dataMin, lockdownTT);
+    dataMax = Math.max(dataMax, lockdownTT);
+  }
+  if (!Number.isFinite(dataMin) || !Number.isFinite(dataMax)) {
+    return { min: 0, max: 100 };
+  }
+  const span = dataMax - dataMin || 10;
+  return {
+    min: Math.floor(Math.max(0, dataMin - span * 0.1)),
+    max: Math.ceil(dataMax + Math.max(1, span * 0.15)),
+  };
+};
+
 /** 按照 Station ID 计算每个机台的箱线图统计指标（包含 Tukey 离群点） */
 export const computeStationBoxGroups = (
   rows: TestRow[],
