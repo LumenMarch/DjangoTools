@@ -1,10 +1,36 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { collectDroppedFiles } from '@/lib/dragFiles'
+
+/**
+ * 页面级拖拽守卫：文件拖到页面空白处（没命中拖放区）时，阻止浏览器默认的
+ * 「打开文件」导航；只对携带 Files 的拖动生效，不影响文本/元素拖拽。
+ */
+let dragGuardRefs = 0
+const preventFileNavigation = (event: DragEvent) => {
+  if (!event.dataTransfer) return
+  if (!Array.from(event.dataTransfer.types).includes('Files')) return
+  event.preventDefault()
+}
+
+function acquireDragGuard(): () => void {
+  if (dragGuardRefs === 0) {
+    window.addEventListener('dragover', preventFileNavigation)
+    window.addEventListener('drop', preventFileNavigation)
+  }
+  dragGuardRefs += 1
+  return () => {
+    dragGuardRefs -= 1
+    if (dragGuardRefs === 0) {
+      window.removeEventListener('dragover', preventFileNavigation)
+      window.removeEventListener('drop', preventFileNavigation)
+    }
+  }
+}
 
 interface FileDropZoneProps {
   id: string
@@ -135,6 +161,8 @@ const FileDropZone: React.FC<FileDropZoneProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
+
+  useEffect(() => acquireDragGuard(), [])
 
   const deliverFiles = (files: File[]) => {
     if (multiple && onSelectMultiple) {
