@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Images } from 'lucide-react'
 
-import api from '@/api/axios'
 import FileDropZone from '@/components/FileDropZone'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -21,24 +20,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { readApiError } from './apiError'
-import { downloadFromUrl } from './download'
+import { useBatchJob } from './useBatchJob'
 import { useCsvFile } from './useCsvFile'
-
-interface BatchJobError {
-  reason: string
-  count: number
-}
-
-interface BatchJobStatus {
-  job_id: string
-  status: 'running' | 'done' | 'failed'
-  total: number
-  processed: number
-  failed: number
-  errors: BatchJobError[]
-  message?: string
-}
 
 interface BatchCardProps {
   size: number
@@ -46,22 +29,16 @@ interface BatchCardProps {
   withLabel: boolean
 }
 
-/** CSV 批量生成：创建后台任务、轮询进度并下载服务端打包的 ZIP。 */
+/** CSV 批量生成：导入数据、启动后台任务并展示进度与 ZIP 下载。 */
 export function BatchCard({ size, level, withLabel }: BatchCardProps) {
+  const batch = useBatchJob()
   const csv = useCsvFile()
   const [csvColumn, setCsvColumn] = useState('0')
-  const [batchJob, setBatchJob] = useState<BatchJobStatus | null>(null)
-  const [batchLoading, setBatchLoading] = useState(false)
-  const [batchDownloading, setBatchDownloading] = useState(false)
-  const [batchError, setBatchError] = useState('')
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pollStoppedRef = useRef(false)
 
   const resetCsv = () => {
     csv.reset()
     setCsvColumn('0')
-    setBatchJob(null)
-    setBatchError('')
+    batch.reset()
   }
 
   const handleCsvSelect = async (file: File) => {
@@ -70,95 +47,13 @@ export function BatchCard({ size, level, withLabel }: BatchCardProps) {
     setCsvColumn('0')
   }
 
-  const pollBatchJob = async (jobId: string) => {
-    try {
-      const res = await api.get<BatchJobStatus>(`/tools/qrcode/batch-jobs/${jobId}`)
-      if (pollStoppedRef.current) return
-      setBatchJob(res.data)
-      if (res.data.status === 'failed') {
-        setBatchError(res.data.message || '批量生成失败')
-      }
-      if (res.data.status === 'running') {
-        pollTimerRef.current = setTimeout(() => void pollBatchJob(jobId), 700)
-      }
-    } catch (err: unknown) {
-      if (pollStoppedRef.current) return
-      setBatchError(readApiError(err) || '获取批量进度失败')
-      setBatchJob((current) => (current ? { ...current, status: 'failed' } : current))
-    }
-  }
-
-  const handleBatchGenerate = async () => {
+  const handleStart = () => {
     const columnIndex = Number(csvColumn)
     const texts = csv.rows
       .map((row) => String(row[columnIndex] ?? '').trim())
       .filter((value) => value !== '')
-    if (texts.length === 0) {
-      setBatchError('该列没有可用内容')
-      return
-    }
-
-    setBatchError('')
-    setBatchJob(null)
-    setBatchLoading(true)
-    try {
-      const res = await api.post<{ job_id: string; total: number }>(
-        '/tools/qrcode/batch-jobs',
-        { texts, size, level, with_label: withLabel },
-      )
-      setBatchJob({
-        job_id: res.data.job_id,
-        status: 'running',
-        total: res.data.total,
-        processed: 0,
-        failed: 0,
-        errors: [],
-      })
-      pollStoppedRef.current = false
-      pollTimerRef.current = setTimeout(() => void pollBatchJob(res.data.job_id), 500)
-    } catch (err: unknown) {
-      setBatchError(readApiError(err) || '批量生成失败')
-    } finally {
-      setBatchLoading(false)
-    }
+    void batch.start({ texts, size, level, withLabel })
   }
-
-  const handleDownloadZip = async () => {
-    if (!batchJob) return
-    setBatchDownloading(true)
-    setBatchError('')
-    try {
-      const res = await api.get<Blob>(`/tools/qrcode/batch-jobs/${batchJob.job_id}/zip`, {
-        responseType: 'blob',
-      })
-      downloadFromUrl(URL.createObjectURL(res.data), 'qrcodes.zip')
-    } catch (err: unknown) {
-      setBatchError(readApiError(err) || '下载失败')
-    } finally {
-      setBatchDownloading(false)
-    }
-  }
-
-  const batchRunning = batchJob?.status === 'running'
-  const batchDone = batchJob?.status === 'done'
-  const batchTotal = batchJob?.total ?? 0
-  const batchProcessed = batchJob?.processed ?? 0
-  const batchFailed = batchJob?.failed ?? 0
-  const batchSuccessCount = batchTotal - batchFailed
-  const batchPercent =
-    batchTotal > 0 ? Math.min(100, Math.round((batchProcessed / batchTotal) * 100)) : 0
-  const batchFailureReasons = (batchJob?.errors ?? [])
-    .map((item) => `${item.reason}（${item.count}）`)
-    .join('；')
-
-  // 组件卸载时停止轮询，避免卸载后继续 setState
-  useEffect(
-    () => () => {
-      pollStoppedRef.current = true
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current)
-    },
-    [],
-  )
 
   return (
     <Card>
@@ -179,7 +74,7 @@ export function BatchCard({ size, level, withLabel }: BatchCardProps) {
               accept=".csv,text/csv"
               file={csv.file}
               compact
-              disabled={batchLoading}
+              disabled={batch.starting}
               onSelect={(file) => void handleCsvSelect(file)}
               onClear={resetCsv}
             />
@@ -189,7 +84,7 @@ export function BatchCard({ size, level, withLabel }: BatchCardProps) {
             <Select
               value={csvColumn}
               onValueChange={setCsvColumn}
-              disabled={csv.headers.length === 0 || batchLoading}
+              disabled={csv.headers.length === 0 || batch.starting}
             >
               <SelectTrigger id="qrcode-csv-column">
                 <SelectValue placeholder="选择列" />
@@ -208,29 +103,31 @@ export function BatchCard({ size, level, withLabel }: BatchCardProps) {
           </Field>
         </div>
 
-        {batchError || csv.error ? (
+        {batch.error || csv.error ? (
           <Alert variant="destructive">
-            <AlertDescription>{batchError || csv.error}</AlertDescription>
+            <AlertDescription>{batch.error || csv.error}</AlertDescription>
           </Alert>
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            onClick={() => void handleBatchGenerate()}
-            disabled={batchLoading || batchRunning || csv.rows.length === 0}
+            onClick={handleStart}
+            disabled={batch.starting || batch.running || csv.rows.length === 0}
           >
-            {batchLoading || batchRunning ? <Spinner data-icon="inline-start" /> : null}
+            {batch.starting || batch.running ? (
+              <Spinner data-icon="inline-start" />
+            ) : null}
             批量生成
           </Button>
-          {batchDone && batchSuccessCount > 0 ? (
+          {batch.done && batch.successCount > 0 ? (
             <Button
               type="button"
               variant="outline"
-              onClick={() => void handleDownloadZip()}
-              disabled={batchDownloading}
+              onClick={() => void batch.downloadZip()}
+              disabled={batch.downloading}
             >
-              {batchDownloading ? (
+              {batch.downloading ? (
                 <Spinner data-icon="inline-start" />
               ) : (
                 <Images data-icon="inline-start" />
@@ -240,28 +137,28 @@ export function BatchCard({ size, level, withLabel }: BatchCardProps) {
           ) : null}
         </div>
 
-        {batchRunning ? (
+        {batch.running ? (
           <div className="flex flex-col gap-1">
             <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full rounded-full bg-primary transition-[width] duration-300"
-                style={{ width: `${batchPercent}%` }}
+                style={{ width: `${batch.percent}%` }}
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              正在生成 {batchProcessed} / {batchTotal}（{batchPercent}%）
+              正在生成 {batch.processed} / {batch.total}（{batch.percent}%）
             </p>
           </div>
         ) : null}
 
-        {batchJob && !batchRunning ? (
+        {batch.job && !batch.running ? (
           <p className="text-xs text-muted-foreground">
-            已生成 {batchSuccessCount} 张
-            {batchFailed > 0 ? (
+            已生成 {batch.successCount} 张
+            {batch.failed > 0 ? (
               <span className="text-destructive">
                 {' '}
-                · 失败 {batchFailed} 张
-                {batchFailureReasons ? `（${batchFailureReasons}）` : null}
+                · 失败 {batch.failed} 张
+                {batch.failureReasons ? `（${batch.failureReasons}）` : null}
               </span>
             ) : null}
           </p>
