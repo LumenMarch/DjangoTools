@@ -12,10 +12,17 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
+/** 主页分组：数据处理 / 办公工具 / 实用工具 */
+export type ToolCategory = 'data' | 'office' | 'utility'
+
 export interface ToolDefinition {
   id: string
   /** 审计 action 中的工具段（tool.<auditSlug>.<操作>），用于把调用统计归属到工具 */
   auditSlug: string
+  /** 历史/漂移的审计前缀，统计时与 auditSlug 合并计算 */
+  auditAliases?: string[]
+  /** 主页静态分组；「常用工具」按使用次数动态生成 */
+  category: ToolCategory
   /** 该工具对应的权限 codename（tool:<id>:use），权限数据唯一来源 */
   permission: string
   name: string
@@ -41,6 +48,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'qrcode',
     auditSlug: 'qrcode',
+    category: 'utility',
     permission: 'tool:qrcode:use',
     name: '二维码生成',
     icon: QrCode,
@@ -51,6 +59,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'asset-comparison',
     auditSlug: 'asset',
+    category: 'office',
     permission: 'tool:asset-comparison:use',
     name: '资产核对',
     icon: Search,
@@ -61,6 +70,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'attendance-organizer',
     auditSlug: 'attendance',
+    category: 'office',
     permission: 'tool:attendance-organizer:use',
     name: '出勤资料整理',
     icon: Upload,
@@ -71,6 +81,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'atlas-merge',
     auditSlug: 'atlas_merge',
+    category: 'data',
     permission: 'tool:atlas-merge:use',
     name: 'AtlasLog Merge',
     icon: FolderTree,
@@ -81,6 +92,8 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'cpk-charts',
     auditSlug: 'cpk',
+    auditAliases: ['cpk_charts'],
+    category: 'data',
     permission: 'tool:cpk-charts:use',
     name: 'OPP',
     icon: BarChart3,
@@ -91,6 +104,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'image-to-pdf',
     auditSlug: 'image_to_pdf',
+    category: 'utility',
     permission: 'tool:image-to-pdf:use',
     name: '图片转 PDF',
     icon: Images,
@@ -101,6 +115,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'box-plot',
     auditSlug: 'box_plot',
+    category: 'data',
     permission: 'tool:box-plot:use',
     name: '箱线图',
     icon: ChartColumn,
@@ -111,6 +126,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'tt-time',
     auditSlug: 'tt_time',
+    category: 'data',
     permission: 'tool:tt-time:use',
     name: '测试时间分析',
     icon: Timer,
@@ -121,6 +137,7 @@ export const toolsConfig: ToolDefinition[] = [
   {
     id: 'retest-rate',
     auditSlug: 'retest_rate',
+    category: 'data',
     permission: 'tool:retest-rate:use',
     name: '重测率统计',
     icon: RotateCcw,
