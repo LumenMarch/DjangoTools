@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import {
   buildStationComparisonTable,
   computeStationBoxGroups,
+  computeStationYAxisRange,
   formatStationNumericName,
   getStationQ3ComparisonData,
   parseExcelBuffer,
@@ -231,5 +232,34 @@ ST02,2024-05-01 10:00:00,2024-05-01 10:00:25,FAIL
       expect(q3Data.stations).toEqual(['1', '2']);
       expect(q3Data.q3Values).toEqual([187, 189]);
     });
+  });
+});
+
+describe('computeStationYAxisRange', () => {
+  it('Y 轴上限高于最大测试值，离群点不会被裁掉', () => {
+    const range = computeStationYAxisRange(
+      [
+        { min: 100, max: 212 },
+        { min: 105, max: 160 },
+      ],
+      null,
+    );
+    expect(range.max).toBeGreaterThan(212);
+    expect(range.min).toBeLessThanOrEqual(100);
+  });
+
+  it('lockdown TT 高于数据时也纳入范围', () => {
+    const range = computeStationYAxisRange([{ min: 100, max: 120 }], 200);
+    expect(range.max).toBeGreaterThan(200);
+  });
+
+  it('所有值相同时仍给出可读范围', () => {
+    const range = computeStationYAxisRange([{ min: 120, max: 120 }], null);
+    expect(range.max).toBeGreaterThan(120);
+    expect(range.min).toBeLessThan(120);
+  });
+
+  it('没有数据时退回默认范围', () => {
+    expect(computeStationYAxisRange([], null)).toEqual({ min: 0, max: 100 });
   });
 });

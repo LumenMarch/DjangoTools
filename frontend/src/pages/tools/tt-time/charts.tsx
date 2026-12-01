@@ -18,7 +18,7 @@ import type {
   ComparisonReferenceLine,
   StationBoxGroup,
 } from './lib';
-import { formatStationNumericName } from './lib';
+import { computeStationYAxisRange, formatStationNumericName } from './lib';
 
 echarts.use([
   BarChart,
@@ -353,24 +353,9 @@ const buildStationBoxPlotOption = (
   const weightedSum = groups.reduce((acc, g) => acc + g.median * g.count, 0);
   const overallMean = totalCount > 0 ? Number((weightedSum / totalCount).toFixed(1)) : null;
 
-  // 计算数据极值范围，自适应 Y 轴
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const g of groups) {
-    minY = Math.min(minY, g.min);
-    maxY = Math.max(maxY, g.max);
-  }
-  if (typeof lockdownTT === 'number' && Number.isFinite(lockdownTT)) {
-    minY = Math.min(minY, lockdownTT);
-    maxY = Math.max(maxY, lockdownTT);
-  }
-  if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
-    minY = 0;
-    maxY = 100;
-  }
-  const span = maxY - minY || 10;
-  const yMin = Math.floor(Math.max(0, minY - span * 0.1));
-  const yMax = Math.ceil(maxY + span * 0.25); // 给顶部留出适度空间
+  // Y 轴范围为数据极值（含离群点）与 lockdown 留出上限空间
+  const { min: yMin, max: yMax } = computeStationYAxisRange(groups, lockdownTT);
+
   return {
     animation: false,
     grid: { left: 160, right: 35, top: 130, bottom: 55, containLabel: false },
@@ -381,7 +366,14 @@ const buildStationBoxPlotOption = (
       borderWidth: 1,
       textStyle: { color: p.foreground, fontSize: 12 },
       formatter: (params: unknown) => {
-        const pt = params as { seriesType: string; dataIndex: number; data: unknown };
+        const pt = params as {
+          seriesType: string;
+          seriesName?: string;
+          dataIndex: number;
+          data: unknown;
+        };
+        // 顶部五数标注是透明散点：不参与悬浮提示，避免伪造出离群点
+        if (pt.seriesName === 'topStats') return '';
         if (pt.seriesType === 'boxplot') {
           const g = groups[pt.dataIndex];
           if (!g) return '';
@@ -397,7 +389,7 @@ const buildStationBoxPlotOption = (
             `离群点数: ${g.outliers.length}`
           );
         }
-        if (pt.seriesType === 'scatter') {
+        if (pt.seriesName === 'outliers') {
           const [idx, val] = pt.data as [number, number];
           const g = groups[idx];
           return `<b>${escapeHtml(g?.stationId ?? '')} 离群点</b><br/>测试时间: ${val} S`;
@@ -508,6 +500,7 @@ const buildStationBoxPlotOption = (
         type: 'scatter',
         data: groups.map((_, idx) => [idx, yMax]),
         symbolSize: 0,
+        silent: true,
         label: {
           show: true,
           position: 'insideBottom',
